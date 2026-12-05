@@ -9,7 +9,7 @@ ArchiveSphynx is a cross-platform archive management tool built with Electron. I
 ## Key Features
 
 ### Settings Window
-- Save/load settings to `~/.archivesphynx-settings.json`
+- Save/load settings to `~/.config/glowingcat/archivesphynx-settings.json`
 - Ready for app-specific settings to be added
 
 ### License Key Validation

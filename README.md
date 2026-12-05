@@ -21,7 +21,7 @@ A cross-platform archive management tool.
 - Configurable executable paths for gzip, bzip2, xz, zstd, and 7-zip (auto-detected)
 - Built-in WASM fallback (sphynx) — 7z and compressed TAR work without CLI tools installed
 - Determinate progress bars with item counts for all operations
-- Settings window (save/load to `~/.archivesphynx-settings.json`)
+- Settings window (save/load to `~/.config/glowingcat/archivesphynx-settings.json`)
 - License key validation (HMAC-SHA256 based)
 - Splash screen with donation link
 - About window

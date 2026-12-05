@@ -1,8 +1,8 @@
 const fs = require("fs");
 const path = require("path");
-const os = require("os");
+const { resolveConfigPath, writeConfigFile } = require("./config-paths");
 
-const SETTINGS_PATH = path.join(os.homedir(), ".archivesphynx-settings.json");
+const SETTINGS_NAME = "archivesphynx-settings.json";
 
 const DEFAULTS = {
   columnOrder: ["name", "modified", "size", "compressed", "attributes", "type", "method"],
@@ -19,7 +19,7 @@ const DEFAULTS = {
 
 function load() {
   try {
-    const saved = JSON.parse(fs.readFileSync(SETTINGS_PATH, "utf8"));
+    const saved = JSON.parse(fs.readFileSync(resolveConfigPath(SETTINGS_NAME), "utf8"));
     return { ...DEFAULTS, ...saved };
   } catch {
     return { ...DEFAULTS };
@@ -27,7 +27,7 @@ function load() {
 }
 
 function save(settings) {
-  fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2), "utf8");
+  writeConfigFile(resolveConfigPath(SETTINGS_NAME), JSON.stringify(settings, null, 2));
 }
 
 module.exports = { load, save };

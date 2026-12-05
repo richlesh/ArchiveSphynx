@@ -537,7 +537,7 @@ Open **Settings…** from the application menu.
 Settings are saved locally in:
 
 ```text
-~/.archivesphynx-settings.json
+~/.config/glowingcat/archivesphynx-settings.json
 ```
 
 Settings include:
@@ -733,7 +733,7 @@ ArchiveSphynx runs locally on your computer.
 It stores settings in:
 
 ```text
-~/.archivesphynx-settings.json
+~/.config/glowingcat/archivesphynx-settings.json
 ```
 
 This file may include:
