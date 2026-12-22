@@ -94,15 +94,18 @@ jobs:
           ARCH=${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}
           VERSION=${{ steps.version.outputs.version }}
 
+          # Stage the files in a folder of our own; the spec's %install copies
+          # them into %{buildroot}. rpmbuild 4.20+ (Ubuntu 26.04) moved the
+          # build root, so files must not be put into a guessed BUILDROOT path.
+          STAGE="$(pwd)/rpm-stage"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE/usr/bin" "$STAGE/usr/share/applications" \
+                   "$STAGE/usr/share/icons/hicolor/256x256/apps"
+          cp build/ArchiveSphynx "$STAGE/usr/bin/"
+          cp cpp/resources/icons/app_icon.png "$STAGE/usr/share/icons/hicolor/256x256/apps/archivesphynx.png"
+          cp pkg-deb/*/usr/share/applications/archivesphynx.desktop "$STAGE/usr/share/applications/"
+
           mkdir -p rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-          mkdir -p rpmbuild/BUILDROOT/archivesphynx-${VERSION}-1.${ARCH}/usr/bin
-          mkdir -p rpmbuild/BUILDROOT/archivesphynx-${VERSION}-1.${ARCH}/usr/share/applications
-          mkdir -p rpmbuild/BUILDROOT/archivesphynx-${VERSION}-1.${ARCH}/usr/share/icons/hicolor/256x256/apps
-
-          cp build/ArchiveSphynx rpmbuild/BUILDROOT/archivesphynx-${VERSION}-1.${ARCH}/usr/bin/
-          cp cpp/resources/icons/app_icon.png rpmbuild/BUILDROOT/archivesphynx-${VERSION}-1.${ARCH}/usr/share/icons/hicolor/256x256/apps/archivesphynx.png
-          cp pkg-deb/*/usr/share/applications/archivesphynx.desktop rpmbuild/BUILDROOT/archivesphynx-${VERSION}-1.${ARCH}/usr/share/applications/
-
           cat > rpmbuild/SPECS/archivesphynx.spec << SPEC
           Name: archivesphynx
           Version: ${VERSION}
@@ -114,6 +117,10 @@ jobs:
 
           %description
           Cross-platform archive management tool.
+
+          %install
+          mkdir -p %{buildroot}
+          cp -a ${STAGE}/. %{buildroot}/
 
           %files
           /usr/bin/ArchiveSphynx
