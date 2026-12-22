@@ -1,10 +1,13 @@
-node_modules/
-dist/
-tests/data/
+# CMake build trees (any build*/ folder, plus CLion's)
+build*/
+cpp/build*/
+cpp/cmake-build-*/
+
+# Secrets: the license salt and the key generator stay local
+cpp/src/License.cpp
+generate_license_key.py
+
+# Editors and OS files
 .DS_Store
 .idea/
-packages/sphynx/build/
-generate_license_key.py
-license.js
-cpp/src/License.cpp
 *.log

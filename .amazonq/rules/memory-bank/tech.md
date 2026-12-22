@@ -1,42 +1,31 @@
 # ArchiveSphynx — Technology Stack
 
-## Runtime & Framework
-- **Electron** ^41.3.0 — cross-platform desktop shell (Chromium + Node.js)
-- **Node.js** v18+ required
-- **Module system** — CommonJS (`"type": "commonjs"` in package.json)
+- **Language**: C++17
+- **UI**: Qt 6 Widgets (AUTOMOC, AUTOUIC, AUTORCC)
+- **Archives**: libarchive (all formats and compression filters; no external tools)
+- **Build**: CMake ≥ 3.21, Ninja recommended
 
-## Dev Dependencies
-| Package | Version | Used For |
-|---|---|---|
-| `electron` | ^41.3.0 | App runtime |
-| `electron-builder` | ^26.8.1 | Cross-platform distribution packaging |
-
-## Build & Distribution
-- **electron-builder** handles packaging for all platforms
-- App ID: `com.richardlesh.archivesphynx`
-- Artifact naming: `ArchiveSphynx-{version}-{arch}.{ext}`
-
-### Build Targets
-| Platform | Format |
+## Dependencies by platform
+| Platform | How |
 |---|---|
-| macOS | DMG |
-| Windows | NSIS installer |
-| Linux | DEB + RPM (x64 and arm64) |
+| macOS | `brew install qt@6 libarchive cmake ninja` |
+| Debian/Ubuntu | `apt-get install qt6-base-dev libarchive-dev cmake ninja-build` |
+| Windows | Qt online installer (MSVC 2022), `vcpkg install libarchive` |
 
-### Build Commands
+## Build
 ```bash
-npm start                  # Development run
-npm run dist:mac:x64       # macOS Intel
-npm run dist:mac:arm64     # macOS Apple Silicon
-npm run dist:win:x64       # Windows x64
-npm run dist:win:arm64     # Windows ARM64
-npm run dist:linux:x64     # Linux x64
-npm run dist:linux:arm64   # Linux ARM64
-npm run dist:all           # All platforms sequentially
+cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix qt@6)"
+cmake --build build
 ```
+`cpp/src/License.cpp` must exist first (it holds the license salt; CI writes it
+from the `LICENSE_SALT` secret).
 
-## Utility Script
-- `generate_license_key.py` — standalone Python script for license key generation (standard library only)
+## Release workflows (manual, take a release tag)
+| Workflow | Output |
+|---|---|
+| build-cpp-mac.yml | DMG, arm64 + x64, signed and notarized |
+| build-cpp-windows.yml | NSIS installer, x64 + arm64, Azure Artifact Signing |
+| build-cpp-linux.yml | DEB + RPM |
 
-## Persisted Data
-- Settings file: `~/.config/glowingcat/archivesphynx-settings.json` (written by main process via `fs` module)
+## Utility
+- `generate_license_key.py` — local only (git-ignored), standard library only

@@ -1,8 +1,9 @@
-![app_icon_256](app_icon_256.png)
+![ArchiveSphynx icon](cpp/resources/icons/app_icon.png)
 
-# ArchiveSphynx v1.2.0
+# ArchiveSphynx
 
-A cross-platform archive management tool.
+A cross-platform archive management tool built in C++ with Qt 6 and
+[libarchive](https://libarchive.org).
 
 *by Richard Lesh*
 
@@ -10,63 +11,88 @@ A cross-platform archive management tool.
 
 ## Features
 
-- Open and browse ZIP, 7z, RAR, JAR, TAR (.gz, .bz2, .xz, .zst), DEB, RPM, DMG, and ISO archives
-- Async streaming decompression for large archives
-- Drag-and-drop file reordering and external file import
-- Ctrl+drag to extract files/folders directly to desktop or Finder
-- Add, delete, rename, and extract entries
-- Read-only mode for non-writable formats (RAR, DEB, RPM, DMG, ISO)
-- Save As with format conversion between supported writable formats
-- Clean macOS metadata files (`.DS_Store`, `__MACOSX`) with one click
-- Configurable executable paths for gzip, bzip2, xz, zstd, and 7-zip (auto-detected)
-- Built-in WASM fallback (sphynx) — 7z and compressed TAR work without CLI tools installed
-- Determinate progress bars with item counts for all operations
-- Settings window (save/load to `~/.config/glowingcat/archivesphynx-settings.json`)
-- License key validation (HMAC-SHA256 based)
-- Splash screen with donation link
-- About window
-- macOS, Windows, and Linux builds via electron-builder
-- GitHub Actions workflows for all platforms
-- Code signing support for macOS
+- Open and browse ZIP, 7z, RAR, JAR, TAR (.gz, .bz2, .xz, .zst), DEB, RPM, DMG,
+  and ISO archives, plus single compressed files (.gz, .bz2, .xz, .zst, .lz4,
+  .lzma)
+- Add files and folders (including by drag and drop), create folders, rename,
+  delete and move entries
+- Extract everything or just the selected entries
+- Read-only mode for formats that cannot be written (RAR, DEB, RPM, DMG, ISO)
+- Save As with conversion between the writable formats (ZIP, 7z, JAR, TAR and
+  its gzip, bzip2, xz and zstd variants)
+- Test archive integrity
+- Clean macOS metadata (`.DS_Store`, `__MACOSX`, `._` files) with one click
+- All compression and decompression is done by libarchive, with no external
+  tools needed
+- Light, Dark and System themes, font size, and highlight colors in Settings
+- File associations and document icons for ZIP, 7z and TAR archives
+- License key validation (HMAC-SHA256), a donation splash screen, and an About
+  window
+- Signed and notarized macOS builds, signed Windows installers, and Linux
+  `.deb`/`.rpm` packages, built by GitHub Actions
+
+Settings are saved to `~/.config/glowingcat/archivesphynx-settings.json`.
 
 ---
 
-## Installation
+## Building
 
-### Prerequisites
-- [Node.js](https://nodejs.org) (v18 or later)
-- npm
+Requirements:
 
-### Setup
+- CMake 3.21 or later
+- A C++17 compiler
+- Qt 6 (Widgets)
+- libarchive
+
+Install the dependencies:
+
 ```bash
-git clone https://github.com/richlesh/ArchiveSphynx.git
-cd ArchiveSphynx
-npm install
+# macOS (Homebrew)
+brew install qt@6 libarchive cmake ninja
+
+# Debian / Ubuntu
+sudo apt-get install qt6-base-dev libarchive-dev cmake ninja-build
+
+# Windows: install Qt 6 with the Qt online installer, then libarchive with vcpkg
+vcpkg install libarchive:x64-windows
 ```
 
-### Running
-```bash
-npm start
+The license salt lives in `cpp/src/License.cpp`, which is not in git. Create it
+before the first build:
+
+```cpp
+#include "License.h"
+
+const QByteArray LICENSE_SALT = "<your salt>";
 ```
+
+Configure and build (on macOS, Homebrew's libarchive is found automatically):
+
+```bash
+cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_PREFIX_PATH="$(brew --prefix qt@6)"
+cmake --build build
+```
+
+The app is `build/ArchiveSphynx.app` on macOS and `build/ArchiveSphynx` (or
+`ArchiveSphynx.exe`) elsewhere. An archive path can be given on the command
+line.
 
 ---
 
-## Building Distribution Packages
+## Releases
 
-```bash
-# All platforms and architectures
-npm run dist:all
+Three GitHub Actions workflows, started by hand with a release tag (for
+example `2.2.3`), build and upload the release assets:
 
-# Individual builds
-npm run dist:mac:x64       # macOS Intel
-npm run dist:mac:arm64     # macOS Apple Silicon
-npm run dist:win:x64       # Windows x64
-npm run dist:win:arm64     # Windows ARM64
-npm run dist:linux:x64     # Linux x64
-npm run dist:linux:arm64   # Linux ARM64
-```
+| Workflow | Output |
+|---|---|
+| `build-cpp-mac.yml` | Signed and notarized `.dmg` for Apple Silicon and Intel |
+| `build-cpp-windows.yml` | Signed NSIS installer for x64 and ARM64 |
+| `build-cpp-linux.yml` | `.deb` and `.rpm` packages |
 
-Output files are placed in the `dist/` folder.
+Each workflow writes `cpp/src/License.cpp` from the `LICENSE_SALT` secret and
+sets the version in `cpp/CMakeLists.txt` from the tag.
 
 ---
 
@@ -74,47 +100,32 @@ Output files are placed in the `dist/` folder.
 
 ```
 ArchiveSphynx/
-├── main.js              # Electron main process
-├── index.html           # Main window
-├── styles.css           # Main window styles
-├── archive.js           # Archive format backends (ZIP, TAR, 7z, RAR, etc.)
-├── settings.html        # Settings window
-├── settings.js          # Settings module (load/save)
-├── about.html           # About dialog
-├── license_dialog.html  # License key entry
-├── splash.html          # Splash screen
-├── packages/sphynx/     # WASM-based archive I/O (libarchive)
-├── config.json          # App configuration
-├── package.json         # npm/electron-builder config
-├── app_icon.png/.icns/.ico  # App icons
-├── doc_icon_*.png/.icns/.ico  # Document type icons
-├── generate_license_key.py  # License key generator
-├── sign-mac.sh          # macOS code signing script
-├── tests/               # Jest test suite
-└── .github/workflows/   # CI/CD workflows
+├── cpp/
+│   ├── CMakeLists.txt       # Build definition
+│   ├── CMakePresets.json    # Debug and Release presets
+│   ├── Info.plist.in        # macOS bundle metadata and file types
+│   ├── src/                 # C++ sources (MainWindow, ArchiveManager, dialogs…)
+│   ├── ui/                  # Qt Designer forms
+│   └── resources/           # Icons, Qt resource file, .desktop and MIME files
+├── .github/workflows/       # Release builds for macOS, Windows and Linux
+├── UserGuide.textbundle/    # User guide (text.md + screenshots)
+└── LICENSE
 ```
 
 ---
 
 ## License Key
 
-Generate a license key for a user:
+Generate a license key for a user (the script is kept locally, not in git):
+
 ```bash
 python3 generate_license_key.py user@example.com
 ```
 
 ---
 
-## Tech Stack
-
-- [Electron](https://www.electronjs.org)
-- [sphynx](packages/sphynx/) — WASM build of libarchive for streaming archive I/O
-- [Jest](https://jestjs.io) — test framework
-
----
-
 ## License
 
-GNU General Public License v3.0 — see [LICENSE](LICENSE) for details.
+GNU General Public License v3.0. See [LICENSE](LICENSE) for details.
 
 © 2026 Richard Lesh

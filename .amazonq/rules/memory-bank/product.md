@@ -1,37 +1,25 @@
 # ArchiveSphynx — Product Overview
 
 ## Purpose
-ArchiveSphynx is a cross-platform archive management tool built with Electron. It provides settings persistence, license key validation, splash screen, and about window.
+ArchiveSphynx is a cross-platform archive manager for Linux, macOS and Windows,
+written in C++ with Qt 6 and libarchive. It opens, browses, edits, extracts,
+tests and converts archives.
 
 ## Version
-1.2.0
+Set in `cpp/CMakeLists.txt` (`project(ArchiveSphynx VERSION …)`); the release
+workflows overwrite it from the release tag.
 
 ## Key Features
+- Open ZIP, 7z, RAR, JAR, TAR (+ gzip/bzip2/xz/zstd), DEB, RPM, DMG, ISO, and
+  single compressed files
+- Add, rename, move, delete entries; create folders; extract all or selected
+- Read-only mode for RAR, DEB, RPM, DMG, ISO
+- Save As with conversion between writable formats
+- Test integrity; clean macOS metadata
+- Settings: theme, font size, highlight colors
+  (`~/.config/glowingcat/archivesphynx-settings.json`)
+- HMAC-SHA256 license key, donation splash for unlicensed users, About dialog
 
-### Settings Window
-- Save/load settings to `~/.config/glowingcat/archivesphynx-settings.json`
-- Ready for app-specific settings to be added
-
-### License Key Validation
-- HMAC-SHA256 based license key system
-- License key entry window
-- Splash screen nag for unlicensed users
-- Python utility for generating keys
-
-### Splash Screen
-- Displays on launch for unlicensed users
-- Donation link to Glowing Cat Software
-- Auto-dismisses after 20 seconds or on click
-
-### About Window
-- Shows app version, Electron version, credits
-- Links to website and GitHub issues
-- Shows "thank you" message for licensed users
-
-### Build & Distribution
-- macOS, Windows, and Linux builds via electron-builder
-- GitHub Actions workflows for all platforms
-- macOS code signing and notarization support
-
-## Target Users
-Users who need a cross-platform archive management tool.
+## Distribution
+Signed and notarized macOS DMGs, signed Windows NSIS installers, Linux DEB and
+RPM packages, built by GitHub Actions.
