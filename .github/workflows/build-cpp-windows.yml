@@ -163,21 +163,42 @@ jobs:
           $version = "${{ steps.version.outputs.version }}"
           $arch = "${{ matrix.arch }}"
           @"
-          !include "MUI2.nsh"
           Name "ArchiveSphynx ${version}"
           OutFile "dist\ArchiveSphynx-${version}-${arch}-Setup.exe"
-          InstallDir "`$PROGRAMFILES\ArchiveSphynx"
-          RequestExecutionLevel admin
+
+          ; Per-user vs all-users install. The installer starts without elevation
+          ; (so launchers such as the Glowing Cat installer can run it) and
+          ; re-launches itself elevated only if the user picks "all users".
+          !define MULTIUSER_EXECUTIONLEVEL Standard
+          !define MULTIUSER_INSTALLMODE_ALLOW_ELEVATION
+          !define MULTIUSER_MUI
+          !define MULTIUSER_USE_PROGRAMFILES64
+          !define MULTIUSER_INSTALLMODE_INSTDIR "ArchiveSphynx"
+          !define MULTIUSER_INSTALLMODE_INSTDIR_REGISTRY_KEY "Software\ArchiveSphynx"
+          !define MULTIUSER_INSTALLMODE_INSTDIR_REGISTRY_VALUENAME "InstallLocation"
+          !define MULTIUSER_INSTALLMODE_DEFAULT_REGISTRY_KEY "Software\ArchiveSphynx"
+          !define MULTIUSER_INSTALLMODE_DEFAULT_REGISTRY_VALUENAME "InstallLocation"
+          !include "MultiUser.nsh"
+          !include "MUI2.nsh"
 
           ; Installer + uninstaller icons (shown on Setup.exe and the MUI pages).
           !define MUI_ICON "cpp\resources\icons\app_icon.ico"
           !define MUI_UNICON "cpp\resources\icons\app_icon.ico"
 
+          !insertmacro MULTIUSER_PAGE_INSTALLMODE
           !insertmacro MUI_PAGE_DIRECTORY
           !insertmacro MUI_PAGE_INSTFILES
           !insertmacro MUI_UNPAGE_CONFIRM
           !insertmacro MUI_UNPAGE_INSTFILES
           !insertmacro MUI_LANGUAGE "English"
+
+          Function .onInit
+            !insertmacro MULTIUSER_INIT
+          FunctionEnd
+
+          Function un.onInit
+            !insertmacro MULTIUSER_UNINIT
+          FunctionEnd
 
           Section
             SetOutPath "`$INSTDIR"
@@ -188,18 +209,21 @@ jobs:
             CreateDirectory "`$SMPROGRAMS\ArchiveSphynx"
             CreateShortcut "`$SMPROGRAMS\ArchiveSphynx\ArchiveSphynx.lnk" "`$INSTDIR\ArchiveSphynx.exe"
             WriteUninstaller "`$INSTDIR\uninstall.exe"
+            ; Remember the install folder and mode for upgrades and the uninstaller.
+            WriteRegStr SHCTX "Software\ArchiveSphynx" "InstallLocation" "`$INSTDIR"
             ; Add/Remove Programs metadata, including the DisplayIcon.
-            WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArchiveSphynx" "DisplayName" "ArchiveSphynx"
-            WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArchiveSphynx" "DisplayVersion" "${version}"
-            WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArchiveSphynx" "DisplayIcon" "`$INSTDIR\app_icon.ico"
-            WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArchiveSphynx" "UninstallString" "`$INSTDIR\uninstall.exe"
+            WriteRegStr SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArchiveSphynx" "DisplayName" "ArchiveSphynx"
+            WriteRegStr SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArchiveSphynx" "DisplayVersion" "${version}"
+            WriteRegStr SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArchiveSphynx" "DisplayIcon" "`$INSTDIR\app_icon.ico"
+            WriteRegStr SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArchiveSphynx" "UninstallString" "`$INSTDIR\uninstall.exe"
           SectionEnd
 
           Section "Uninstall"
             RMDir /r "`$INSTDIR"
             Delete "`$DESKTOP\ArchiveSphynx.lnk"
             RMDir /r "`$SMPROGRAMS\ArchiveSphynx"
-            DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArchiveSphynx"
+            DeleteRegKey SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArchiveSphynx"
+            DeleteRegKey SHCTX "Software\ArchiveSphynx"
           SectionEnd
           "@ | Set-Content installer.nsi
 
