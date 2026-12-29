@@ -166,10 +166,10 @@ jobs:
           Name "ArchiveSphynx ${version}"
           OutFile "dist\ArchiveSphynx-${version}-${arch}-Setup.exe"
 
-          ; Per-user vs all-users install. The installer starts without elevation
-          ; (so launchers such as the Glowing Cat installer can run it) and
-          ; re-launches itself elevated only if the user picks "all users".
-          !define MULTIUSER_EXECUTIONLEVEL Standard
+          ; Per-user vs all-users install. The mixed-mode page requires
+          ; Highest (or Admin/Power). Standard users run unelevated and can
+          ; elevate if they pick "all users".
+          !define MULTIUSER_EXECUTIONLEVEL Highest
           !define MULTIUSER_INSTALLMODE_ALLOW_ELEVATION
           !define MULTIUSER_MUI
           !define MULTIUSER_USE_PROGRAMFILES64
