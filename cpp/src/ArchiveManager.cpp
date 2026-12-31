@@ -21,8 +21,19 @@ ArchiveManager::ArchiveManager(QObject *parent) : QObject(parent) {}
 
 bool ArchiveManager::open(const QString &filePath) {
   close();
+  m_lastKind = ArchiveSecurity::ErrorKind::None;
+  m_lastError.clear();
 
-  QFileInfo fi(filePath);
+  // Split archives (name.zip.001, ...) are joined into a temporary file first.
+  m_source = std::make_shared<ArchiveSecurity::ArchiveSource>(filePath);
+  if (!m_source->ok()) {
+    setError(m_source->errorKind(), m_source->error());
+    m_source.reset();
+    return false;
+  }
+  const QString readPath = m_source->readablePath();
+
+  QFileInfo fi(readPath);
   QString ext = fi.suffix().toLower();
 
   // For standalone compressed file extensions, check if there's an archive inside.
@@ -30,28 +41,28 @@ bool ArchiveManager::open(const QString &filePath) {
   bool isCompressedExt = (ext == "xz" || ext == "gz" || ext == "bz2" || ext == "zst" || ext == "lz4" || ext == "lzma");
 
   struct archive *a = archive_read_new();
-  archive_read_support_filter_all(a);
-  archive_read_support_format_all(a);
-  archive_read_set_format_option(a, "zip", "mac-ext", NULL);
-
-  if (archive_read_open_filename(a, filePath.toUtf8().constData(), 10240) != ARCHIVE_OK) {
+  if (ArchiveSecurity::openReader(a, readPath, m_passphrase) != ARCHIVE_OK) {
+    QString msg = QString::fromUtf8(archive_error_string(a));
     archive_read_free(a);
     // If it's a compressed extension, try as raw
     if (isCompressedExt)
       return openRawCompressed(filePath);
-    emit errorOccurred(QString::fromUtf8(archive_error_string(a)));
+    ArchiveSecurity::ErrorKind kind = ArchiveSecurity::classifyError(msg);
+    setError(kind, ArchiveSecurity::friendlyError(kind, msg));
+    m_source.reset();
     return false;
   }
 
   m_currentFile = filePath;
-  m_readOnly = (ext == "rar" || ext == "deb" || ext == "rpm" || ext == "dmg" || ext == "iso");
+  m_readOnly = m_source->isSplit() || (ext == "rar" || ext == "deb" || ext == "rpm" || ext == "dmg" || ext == "iso");
 
   bool isZipLike = (ext == "zip" || ext == "7z" || ext == "jar");
 
   struct archive_entry *entry;
   int readCount = 0;
   bool gotHeader = false;
-  while (archive_read_next_header(a, &entry) == ARCHIVE_OK) {
+  int hr;
+  while ((hr = archive_read_next_header(a, &entry)) == ARCHIVE_OK) {
     gotHeader = true;
     if (++readCount % 50 == 0) emit progressChanged(-1);
     ArchiveEntry e;
@@ -76,8 +87,21 @@ bool ArchiveManager::open(const QString &filePath) {
         size_t len;
         la_int64_t offset;
         qint64 total = 0;
-        while (archive_read_data_block(a, &buff, &len, &offset) == ARCHIVE_OK)
+        int dr;
+        while ((dr = archive_read_data_block(a, &buff, &len, &offset)) == ARCHIVE_OK)
           total += len;
+        if (dr != ARCHIVE_EOF) {
+          // Encrypted entry: no password yet, or a wrong one. Let the caller prompt and retry.
+          ArchiveSecurity::ErrorKind kind = ArchiveSecurity::classifyError(QString::fromUtf8(archive_error_string(a)));
+          if (kind == ArchiveSecurity::ErrorKind::PasswordRequired || kind == ArchiveSecurity::ErrorKind::WrongPassword) {
+            archive_read_free(a);
+            setError(kind, ArchiveSecurity::friendlyError(kind, QString()));
+            m_entries.clear();
+            m_currentFile.clear();
+            m_source.reset();
+            return false;
+          }
+        }
         // For zip, the raw compressed size isn't directly available via streaming;
         // use the position delta from the archive as an approximation
         e.compressedSize = total > 0 ? total : e.size;
@@ -91,6 +115,19 @@ bool ArchiveManager::open(const QString &filePath) {
     m_entries.append(e);
   }
 
+  if (hr < ARCHIVE_WARN) {
+    // Header-level failure (encrypted 7z headers, truncated archive...).
+    QString msg = QString::fromUtf8(archive_error_string(a));
+    ArchiveSecurity::ErrorKind kind = ArchiveSecurity::classifyError(msg);
+    if (kind == ArchiveSecurity::ErrorKind::PasswordRequired || kind == ArchiveSecurity::ErrorKind::WrongPassword) {
+      archive_read_free(a);
+      setError(kind, ArchiveSecurity::friendlyError(kind, QString()));
+      m_entries.clear();
+      m_currentFile.clear();
+      m_source.reset();
+      return false;
+    }
+  }
   archive_read_free(a);
 
   // If no headers were found and it's a compressed extension, try as raw compressed
@@ -149,7 +186,18 @@ bool ArchiveManager::openRawCompressed(const QString &filePath) {
   return true;
 }
 
+void ArchiveManager::setError(ArchiveSecurity::ErrorKind kind, const QString &message) {
+  m_lastKind = kind;
+  m_lastError = message;
+  emit errorOccurred(message);
+}
+
+QString ArchiveManager::sourcePath() const {
+  return m_source ? m_source->readablePath() : m_currentFile;
+}
+
 void ArchiveManager::close() {
+  m_source.reset();
   m_currentFile.clear();
   m_entries.clear();
   m_readOnly = false;
@@ -232,7 +280,7 @@ bool ArchiveManager::extractTo(const QString &destDir, OverwriteCallback overwri
   archive_write_disk_set_options(ext_disk, ARCHIVE_EXTRACT_TIME | ARCHIVE_EXTRACT_PERM);
   archive_write_disk_set_standard_lookup(ext_disk);
 
-  if (archive_read_open_filename(a, m_currentFile.toUtf8().constData(), 10240) != ARCHIVE_OK) {
+  if (ArchiveSecurity::openReader(a, sourcePath(), m_passphrase) != ARCHIVE_OK) {
     emit errorOccurred(QString::fromUtf8(archive_error_string(a)));
     archive_read_free(a);
     archive_write_free(ext_disk);
@@ -290,8 +338,19 @@ bool ArchiveManager::extractTo(const QString &destDir, OverwriteCallback overwri
       const void *buff;
       size_t size;
       la_int64_t offset;
-      while (archive_read_data_block(a, &buff, &size, &offset) == ARCHIVE_OK)
+      int dr;
+      while ((dr = archive_read_data_block(a, &buff, &size, &offset)) == ARCHIVE_OK)
         archive_write_data_block(ext_disk, buff, size, offset);
+      if (dr != ARCHIVE_EOF) {
+        QString msg = QString::fromUtf8(archive_error_string(a));
+        ArchiveSecurity::ErrorKind kind = ArchiveSecurity::classifyError(msg);
+        setError(kind, tr("Extraction failed at \"%1\": %2").arg(QString::fromUtf8(archive_entry_pathname(entry)),
+                 ArchiveSecurity::friendlyError(kind, msg)));
+        archive_write_finish_entry(ext_disk);
+        archive_read_free(a);
+        archive_write_free(ext_disk);
+        return false;
+      }
     }
     archive_write_finish_entry(ext_disk);
 
@@ -361,7 +420,7 @@ bool ArchiveManager::saveTo(const QString &destPath, const QList<ArchiveEntry> &
     archive_read_support_filter_all(src);
     archive_read_support_format_all(src);
 
-    if (archive_read_open_filename(src, originalArchive.toUtf8().constData(), 10240) == ARCHIVE_OK) {
+    if (ArchiveSecurity::openReader(src, originalArchive, m_passphrase) == ARCHIVE_OK) {
       struct archive_entry *srcEntry;
       while (archive_read_next_header(src, &srcEntry) == ARCHIVE_OK) {
         QString srcPath = QString::fromUtf8(archive_entry_pathname(srcEntry));
