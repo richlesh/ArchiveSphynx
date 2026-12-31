@@ -8,7 +8,7 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOUIC_SEARCH_PATHS ${CMAKE_CURRENT_SOURCE_DIR}/ui)
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets Core Gui)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Core Gui Test)
 if(APPLE)
   list(APPEND CMAKE_PREFIX_PATH "/opt/homebrew/opt/libarchive" "/usr/local/opt/libarchive")
 endif()
@@ -28,6 +28,8 @@ set(SOURCES
   src/LicenseValidator.cpp
   src/License.cpp
   src/Utilities.cpp
+  src/ArchiveCli.cpp
+  src/SecurityDialogs.cpp
 )
 
 set(HEADERS
@@ -43,6 +45,8 @@ set(HEADERS
   src/LicenseValidator.h
   src/License.h
   src/Utilities.h
+  src/ArchiveCli.h
+  src/SecurityDialogs.h
 )
 
 set(UI_FILES
@@ -56,6 +60,11 @@ set(RESOURCES
   resources/resources.qrc
 )
 
+# Encryption, split volumes and integrity logic: QtCore + libarchive only, shared with the tests.
+add_library(archivesphynx_core STATIC src/ArchiveSecurity.cpp src/ArchiveSecurity.h)
+target_include_directories(archivesphynx_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${LibArchive_INCLUDE_DIRS})
+target_link_libraries(archivesphynx_core PUBLIC Qt6::Core ${LibArchive_LIBRARIES})
+
 qt_add_executable(ArchiveSphynx
   ${SOURCES}
   ${HEADERS}
@@ -65,7 +74,15 @@ qt_add_executable(ArchiveSphynx
 
 target_compile_definitions(ArchiveSphynx PRIVATE APP_VERSION="${PROJECT_VERSION}")
 target_include_directories(ArchiveSphynx PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${LibArchive_INCLUDE_DIRS})
-target_link_libraries(ArchiveSphynx PRIVATE Qt6::Widgets Qt6::Core Qt6::Gui ${LibArchive_LIBRARIES})
+target_link_libraries(ArchiveSphynx PRIVATE archivesphynx_core Qt6::Widgets Qt6::Core Qt6::Gui ${LibArchive_LIBRARIES})
+
+# Tests: ctest --test-dir <build> --output-on-failure
+enable_testing()
+add_executable(test_security tests/test_security.cpp src/ArchiveManager.cpp src/ArchiveManager.h)
+target_link_libraries(test_security PRIVATE archivesphynx_core Qt6::Test)
+add_test(NAME security_core COMMAND test_security)
+add_test(NAME cli_roundtrip COMMAND ${CMAKE_COMMAND} -DAPP=$<TARGET_FILE:ArchiveSphynx>
+         -DWORK=${CMAKE_BINARY_DIR}/cli_test -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_roundtrip.cmake)
 
 set_target_properties(ArchiveSphynx PROPERTIES
   MACOSX_BUNDLE TRUE
