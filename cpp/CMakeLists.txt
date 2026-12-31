@@ -8,7 +8,8 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOUIC_SEARCH_PATHS ${CMAKE_CURRENT_SOURCE_DIR}/ui)
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets Core Gui Test)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Core Gui)
+find_package(Qt6 OPTIONAL_COMPONENTS Test) # only needed for the unit tests
 if(APPLE)
   list(APPEND CMAKE_PREFIX_PATH "/opt/homebrew/opt/libarchive" "/usr/local/opt/libarchive")
 endif()
@@ -78,9 +79,11 @@ target_link_libraries(ArchiveSphynx PRIVATE archivesphynx_core Qt6::Widgets Qt6:
 
 # Tests: ctest --test-dir <build> --output-on-failure
 enable_testing()
-add_executable(test_security tests/test_security.cpp src/ArchiveManager.cpp src/ArchiveManager.h)
-target_link_libraries(test_security PRIVATE archivesphynx_core Qt6::Test)
-add_test(NAME security_core COMMAND test_security)
+if(TARGET Qt6::Test)
+  add_executable(test_security tests/test_security.cpp src/ArchiveManager.cpp src/ArchiveManager.h)
+  target_link_libraries(test_security PRIVATE archivesphynx_core Qt6::Test)
+  add_test(NAME security_core COMMAND test_security)
+endif()
 add_test(NAME cli_roundtrip COMMAND ${CMAKE_COMMAND} -DAPP=$<TARGET_FILE:ArchiveSphynx>
          -DWORK=${CMAKE_BINARY_DIR}/cli_test -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_roundtrip.cmake)
 
