@@ -20,7 +20,11 @@ A cross-platform archive management tool built in C++ with Qt 6 and
 - Read-only mode for formats that cannot be written (RAR, DEB, RPM, DMG, ISO)
 - Save As with conversion between the writable formats (ZIP, 7z, JAR, TAR and
   its gzip, bzip2, xz and zstd variants)
-- Test archive integrity
+- Password-protected ZIP archives (WinZip AES-256), with a password prompt on open
+- Split archives (`name.zip.001`, `.002`, ...) at a size you choose; opening the first
+  volume reassembles them
+- Test archive integrity: per-entry CRC/authentication check and SHA-256, a
+  `sha256sum`-compatible manifest, and a manifest verify action
 - Clean macOS metadata (`.DS_Store`, `__MACOSX`, `._` files) with one click
 - All compression and decompression is done by libarchive, with no external
   tools needed
@@ -104,7 +108,8 @@ ArchiveSphynx/
 │   ├── CMakeLists.txt       # Build definition
 │   ├── CMakePresets.json    # Debug and Release presets
 │   ├── Info.plist.in        # macOS bundle metadata and file types
-│   ├── src/                 # C++ sources (MainWindow, ArchiveManager, dialogs…)
+│   ├── src/                 # C++ sources (MainWindow, ArchiveManager, ArchiveSecurity, dialogs…)
+│   ├── tests/               # Qt Test and CLI round-trip tests
 │   ├── ui/                  # Qt Designer forms
 │   └── resources/           # Icons, Qt resource file, .desktop and MIME files
 ├── .github/workflows/       # Release builds for macOS, Windows and Linux

@@ -203,7 +203,8 @@ On Windows and Linux ArchiveSphynx has two menus, **ArchiveSphynx** and **File**
 | **New Folder** | Cmd/Ctrl+Shift+N | Create a folder |
 | **Delete** | Delete key | Delete the selected entries |
 | **Extract All** / **Extract Selected** | Cmd/Ctrl+E | Extract the archive or the selection |
-| **Test Integrity** | Cmd/Ctrl+T | Test every entry in the archive |
+| **Encryption and Volumes...** | none | Set a password (ZIP, AES-256) or a volume size for the next save |
+| **Test Integrity** | Cmd/Ctrl+T | Test every entry and show per-entry SHA-256 checksums |
 | **Clean macOS** | none | Remove macOS metadata entries |
 
 On Windows and Linux the **ArchiveSphynx** menu holds **About ArchiveSphynx**, **Settings...**, **License Key...**, and **Exit**. On macOS these items appear in the standard **ArchiveSphynx** application menu instead, where **Exit** is the standard **Quit ArchiveSphynx** item.
@@ -387,16 +388,34 @@ Converting a large archive means decompressing and recompressing every entry, so
 
 ### Testing Archive Integrity
 
-**Test** (toolbar), **File > Test Integrity**, or **Cmd/Ctrl+T** reads every entry in the archive from start to finish and checks that libarchive can decode all of it.
+**Test** (toolbar), **File > Test Integrity**, or **Cmd/Ctrl+T** reads every entry in the archive from start to finish. libarchive checks each ZIP entry's CRC-32 (and the authentication code of encrypted entries) and ArchiveSphynx computes a SHA-256 of each entry's data.
 
-When it finishes, a **Test Integrity** box reports one of:
+A **Test Integrity** window then lists every entry with its status (`OK` or `FAILED: <reason>`), whether it is encrypted, and its SHA-256. Failed entries are shown in red. A damaged archive does not stop the test at the first problem. If the archive itself is truncated, the window explains where it stopped.
 
-- `All N entries passed integrity check.`
-- `Integrity check failed at entry N: <reason>`. Testing stops at the first problem.
+The window also has two buttons:
 
-If the archive cannot be opened for the test, the status bar shows `Test failed: cannot open archive`.
+- **Save SHA-256 Manifest...** writes `<archive>.sha256`. It lists one checksum line for the archive file (or one per volume of a split archive) in the format `sha256sum -c` understands, followed by `# entry` lines with the SHA-256 of every file inside.
+- **Verify Manifest...** recomputes every checksum in a manifest and lists each item as OK, MISMATCH or MISSING. Use it to confirm that a copy, download or backup is intact.
 
 Testing works on read-only archives as well. It tests the file on disk, not unsaved edits in the window.
+
+### Encrypted Archives
+
+ZIP archives can be protected with a password using WinZip AES-256, which 7-Zip, WinZip, Keka and most other tools can open.
+
+- **Create:** after you choose a name in **New Archive** (or in **Save As**), the **Security and Volume Options** window offers **Encrypt with a password (AES-256)**. Encryption is only available for `.zip`. **File > Encryption and Volumes...** changes the options of the open archive; they apply on the next save.
+- **Open:** ArchiveSphynx asks for the password when it needs it. A wrong password shows `The password is incorrect.` and asks again. Cancel to leave the archive closed.
+- **Password handling:** the password is kept only in memory (locked and overwritten with zeros when the archive closes). It is never written to settings, logs or disk. If you forget it, the data cannot be recovered.
+- Saving an encrypted ZIP keeps it encrypted. **Save As** to 7z or TAR drops the encryption after asking you to confirm.
+
+### Split (Multi-Volume) Archives
+
+In the options window, **Split into volumes** cuts the saved archive into pieces of the size you choose: `name.zip.001`, `name.zip.002`, and so on (the same naming 7-Zip uses; `cat name.zip.* > name.zip` rebuilds the file).
+
+- **Open** a split archive by choosing its first volume (`.001`). ArchiveSphynx joins the volumes in a temporary file and removes it when you close the archive. Keep all the volumes in one folder.
+- If a volume is missing, ArchiveSphynx names it (for example `Volume name.zip.002 is missing.`). A damaged volume shows up as a CRC or authentication failure in **Test Integrity**.
+- A split archive is read-only. Use **Save As** and leave **Split into volumes** off to merge it into one file.
+- Volume splitting works for every format you can create, and combines with encryption.
 
 ![Test Integrity result reporting that all entries passed](assets/test_integrity.png)
 
@@ -499,7 +518,18 @@ You can also start ArchiveSphynx with an archive path:
 archivesphynx /path/to/archive.zip
 ```
 
-On Windows, pass the path to `ArchiveSphynx.exe`. On macOS, `open -a ArchiveSphynx /path/to/archive.zip` works. The archive opens in the first window. ArchiveSphynx has no other command-line options.
+On Windows, pass the path to `ArchiveSphynx.exe`. On macOS, `open -a ArchiveSphynx /path/to/archive.zip` works. The archive opens in the first window. 
+
+For scripts, four headless commands run without opening a window:
+
+```text
+ArchiveSphynx --create out.zip [--encrypt] [--volume-size 100M] FILE...
+ArchiveSphynx --test archive.zip[.001]
+ArchiveSphynx --manifest archive.zip[.001]
+ArchiveSphynx --verify archive.zip.sha256
+```
+
+Passwords are never accepted as arguments. Put the password in the `ARCHIVESPHYNX_PASSWORD` environment variable, or pass `--password-stdin` and send it on the first line of standard input. The exit code is 0 on success, 1 when a check fails and 2 for usage errors. Any other argument is an archive to open.
 
 ---
 
