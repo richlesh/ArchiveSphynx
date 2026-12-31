@@ -82,6 +82,28 @@ The app is `build/ArchiveSphynx.app` on macOS and `build/ArchiveSphynx` (or
 `ArchiveSphynx.exe`) elsewhere. An archive path can be given on the command
 line.
 
+### Command line
+
+```bash
+ArchiveSphynx --create out.zip --encrypt --volume-size 100M file1 dir2   # AES-256, split
+ArchiveSphynx --test out.zip.001        # verify CRC/auth, print SHA-256 per entry
+ArchiveSphynx --manifest out.zip.001    # write out.zip.sha256
+ArchiveSphynx --verify out.zip.sha256   # recheck every checksum
+```
+
+The password comes from `ARCHIVESPHYNX_PASSWORD` or `--password-stdin`, never from an
+argument. Exit code 0 means success, 1 a failed check, 2 a usage error.
+
+### Tests
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+`test_security` (Qt Test) round-trips encryption, splitting, wrong passwords, missing and
+corrupt volumes and manifests. `cli_roundtrip` runs the same flow through the command line.
+AES encryption needs a libarchive built with a crypto backend (Homebrew's macOS build has one).
+
 ---
 
 ## Releases
