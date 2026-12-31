@@ -38,17 +38,17 @@ round-tripping encrypt+split+verify. Bump version to 2.3.0.
   run headless (QCoreApplication) before any GUI is created.
 
 ## Tasks
-- [ ] 0 PLAN committed; worktree builds baseline
-- [ ] 1 ArchiveSecurity core (SecureBytes, volumes find/split/join, testArchive, manifest write/verify, createZip)
-- [ ] 2 CMake: core static lib, QtTest tests, ctest registration
-- [ ] 3 ArchiveManager: passphrase, open error codes (PasswordRequired/WrongPassword/MissingVolume/Corrupt), split-aware open/close
-- [ ] 4 MainWindow: password prompt on open, create options dialog (encrypt, volume size), apply in Save/Save As, read paths use passphrase + joined file
-- [ ] 5 Integrity results dialog (per-entry table, manifest create/verify), replace testIntegrity messagebox
-- [ ] 6 CLI mode
-- [ ] 7 Tests: QtTest round trip (encrypt+split+join+test+manifest), wrong password, corrupt/missing volume, CLI ctest script
-- [ ] 8 Docs: README + UserGuide text.md
-- [ ] 9 Version bump 2.3.0 (own commit)
-- [ ] 10 Final: copy PLAN back, remove worktree
+- [x] 0 PLAN committed; worktree builds baseline
+- [x] 1 ArchiveSecurity core (SecureBytes, volumes find/split/join, testArchive, manifest write/verify, createZip)
+- [x] 2 CMake: core static lib, QtTest tests, ctest registration
+- [x] 3 ArchiveManager: passphrase, open error codes (PasswordRequired/WrongPassword/MissingVolume/Corrupt), split-aware open/close
+- [x] 4 MainWindow: password prompt on open, create options dialog (encrypt, volume size), apply in Save/Save As, read paths use passphrase + joined file
+- [x] 5 Integrity results dialog (per-entry table, manifest create/verify), replace testIntegrity messagebox
+- [x] 6 CLI mode
+- [x] 7 Tests: QtTest round trip (encrypt+split+join+test+manifest), wrong password, corrupt/missing volume, CLI ctest script
+- [x] 8 Docs: README + UserGuide text.md
+- [x] 9 Version bump 2.3.0 (own commit)
+- [x] 10 Final: copy PLAN back, remove worktree
 
 ## Verification
 `cmake -S cpp -B build && cmake --build build && ctest --test-dir build --output-on-failure`; manual cross-check with `7z t -pPW` on a created
@@ -66,3 +66,11 @@ archive and `cat x.zip.00* | 7z t`. GUI paths are compile-checked only (no GUI s
 - Worktree: $KIROCREW_SCRATCH/as-230 (= /Users/rich/.kiro/crew/scratch/8c91e018/as-230), branch `2.3.0`, base main f413b29.
 - Needs `cpp/src/License.cpp` copied from main checkout (gitignored).
 - Build: `cmake -S cpp -B build -G Ninja -DCMAKE_PREFIX_PATH="$(brew --prefix qt@6)"` then `cmake --build build`; tests: `ctest --test-dir build`.
+
+## Outcome
+- Done: all tasks above. `ctest` 2/2 pass (security_core: 8 QtTest cases incl. ArchiveManager open flow; cli_roundtrip). Interop checked by hand:
+  `cat o.zip.00* | 7z t -p...` OK, method "AES-256 Deflate"; manifest lines pass `shasum -a 256 -c`.
+- NOT run: GUI dialogs and the MainWindow save/extract paths (compile-checked only; no interactive session). Linux/Windows builds untested
+  (needs libarchive with crypto backend). True `.z01` split-ZIP not implemented (byte-split `.001` only). Split archives are read-only in the GUI.
+- Also fixed: copy-through save/extract used to ignore read errors and could write truncated data; now aborts and leaves the original untouched.
+- Review: Qt6::Test is optional in CMake; test dir uses TMPDIR (set to scratch when running tests).
