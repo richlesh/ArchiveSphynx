@@ -9,6 +9,8 @@
 #include "AboutDialog.h"
 #include "ArchiveManager.h"
 #include "Settings.h"
+#include "ArchiveSecurity.h"
+#include "SecurityDialogs.h"
 
 #include <QMenuBar>
 #include <QFileDialog>
@@ -179,6 +181,7 @@ void MainWindow::setupMenus() {
   fileMenu->addSeparator();
   m_menuExtract = fileMenu->addAction(tr("Extract All"), QKeySequence(tr("Ctrl+E")), this, &MainWindow::extractArchive);
   fileMenu->addSeparator();
+  m_menuSecurity = fileMenu->addAction(tr("Encryption and Volumes…"), this, &MainWindow::securityOptions);
   m_menuTest = fileMenu->addAction(tr("Test Integrity"), QKeySequence(tr("Ctrl+T")), this, &MainWindow::testIntegrity);
   m_menuClean = fileMenu->addAction(tr("Clean macOS"), this, &MainWindow::cleanMacOS);
 
@@ -219,6 +222,7 @@ void MainWindow::updateActions() {
   m_menuExtract->setEnabled(hasArchive);
   m_menuExtract->setText(hasSelection ? tr("Extract Selected") : tr("Extract All"));
   m_menuTest->setEnabled(hasArchive);
+  m_menuSecurity->setEnabled(hasArchive && !readOnly);
   m_menuClean->setEnabled(hasArchive && !readOnly);
 }
 
@@ -508,6 +512,11 @@ void MainWindow::newArchive() {
   else if (selectedFilter.contains("*.7z") && !file.endsWith(".7z"))
     file = file.section('.', 0, 0) + ".7z";
 
+  // Encryption (ZIP only) and volume size
+  const QString newExt = QFileInfo(file).suffix().toLower();
+  SecurityOptionsDialog secDlg(this, newExt == "zip", false, 0);
+  if (secDlg.exec() != QDialog::Accepted) return;
+
   // If current window already has an archive, use a new window
   MainWindow *target = this;
   if (!m_archiveManager->currentFile().isEmpty()) {
@@ -555,6 +564,8 @@ void MainWindow::newArchive() {
   }
   target->m_pathBar->setText(file);
   target->m_archiveManager->setCurrentFile(file);
+  target->m_archiveManager->setPassphrase(secDlg.password());
+  target->m_archiveManager->setVolumeSize(secDlg.volumeSize());
   target->m_dirty = true;
   target->updateActions();
   target->ui->statusBar->showMessage(tr("New archive: %1").arg(file));
@@ -661,7 +672,28 @@ void MainWindow::openArchiveFile(const QString &filePath) {
   m_progressBar->setVisible(true);
   QApplication::processEvents();
 
-  if (!m_archiveManager->open(filePath)) {
+  m_archiveManager->clearPassphrase();
+  m_archiveManager->setVolumeSize(0);
+  bool opened = m_archiveManager->open(filePath);
+  while (!opened) {
+    using ArchiveSecurity::ErrorKind;
+    ErrorKind kind = m_archiveManager->lastErrorKind();
+    m_progressBar->setVisible(false);
+    if (kind == ErrorKind::PasswordRequired || kind == ErrorKind::WrongPassword) {
+      ArchiveSecurity::SecureBytes pw;
+      if (!promptPassword(this, QFileInfo(filePath).fileName(), kind == ErrorKind::WrongPassword, &pw)) break;
+      m_archiveManager->setPassphrase(pw);
+      m_progressBar->setVisible(true);
+      QApplication::processEvents();
+      opened = m_archiveManager->open(filePath);
+    } else {
+      if (!m_archiveManager->lastError().isEmpty())
+        QMessageBox::warning(this, tr("Cannot Open Archive"), m_archiveManager->lastError());
+      break;
+    }
+  }
+  if (!opened) {
+    m_archiveManager->clearPassphrase();
     m_progressBar->setVisible(false);
     m_toolbar->setEnabled(true);
     menuBar()->setEnabled(true);
@@ -783,7 +815,10 @@ void MainWindow::openArchiveFile(const QString &filePath) {
     ui->archiveTree->setColumnWidth(2, ui->archiveTree->columnWidth(2) + 30);
   }
   m_pathBar->setText(filePath);
-  ui->statusBar->showMessage(tr("Opened: %1 (%2 entries)").arg(filePath).arg(m_archiveManager->entries().size()));
+  QString opened_note;
+  if (m_archiveManager->isEncrypted()) opened_note += tr(", encrypted");
+  if (m_archiveManager->isSplit()) opened_note += tr(", split into %1 volumes (read-only)").arg(m_archiveManager->sourceHandle()->volumes().size());
+  ui->statusBar->showMessage(tr("Opened: %1 (%2 entries%3)").arg(filePath).arg(m_archiveManager->entries().size()).arg(opened_note));
 
   connect(ui->archiveTree->selectionModel(), &QItemSelectionModel::selectionChanged,
           this, &MainWindow::updateActions);
@@ -879,6 +914,12 @@ void MainWindow::saveArchive() {
   for (const auto &e : savedEntries)
     if (!e.isDirectory) entrySizeMap[e.path] = e.size;
 
+  // Passphrase (kept in locked memory only) and volume size apply to the rewritten archive
+  const ArchiveSecurity::SecureBytes readPass = m_archiveManager->passphrase();
+  const ArchiveSecurity::SecureBytes writePass = readPass;
+  const qint64 volumeSize = m_archiveManager->volumeSize();
+  QString saveError;
+
   // Close the archive manager (libarchive will open its own handle)
   m_archiveManager->close();
 
@@ -891,7 +932,20 @@ void MainWindow::saveArchive() {
   struct archive *dst = archive_write_new();
   QFileInfo fi(origPath);
   QString ext = fi.suffix().toLower();
-  if (ext == "zip" || ext == "jar") archive_write_set_format_zip(dst);
+  if (ext == "zip" || ext == "jar") {
+    archive_write_set_format_zip(dst);
+    if (!writePass.isEmpty() && !ArchiveSecurity::enableZipEncryption(dst, writePass, &saveError)) {
+      archive_write_free(dst);
+      archive_read_free(src);
+      m_archiveManager->open(origPath);
+      QMessageBox::warning(this, tr("Save Failed"), saveError);
+      m_toolbar->setEnabled(true); menuBar()->setEnabled(true);
+      ui->archiveTree->setDragEnabled(true); ui->archiveTree->setAcceptDrops(true); setAcceptDrops(true);
+      m_saving = false;
+      updateActions();
+      return;
+    }
+  }
   else if (ext == "7z") archive_write_set_format_7zip(dst);
   else {
     archive_write_set_format_pax_restricted(dst);
@@ -930,7 +984,7 @@ void MainWindow::saveArchive() {
   m_progressBar->setValue(0);
 
   // Copy entries from backup that still exist in tree
-  int readResult = hasOriginal ? archive_read_open_filename(src, origPath.toUtf8().constData(), 10240) : ARCHIVE_FATAL;
+  int readResult = hasOriginal ? ArchiveSecurity::openReader(src, origPath, readPass) : ARCHIVE_FATAL;
   if (readResult == ARCHIVE_OK) {
     struct archive_entry *entry;
     while (!m_cancelSave && archive_read_next_header(src, &entry) == ARCHIVE_OK) {
@@ -969,6 +1023,12 @@ void MainWindow::saveArchive() {
         while ((len = archive_read_data(src, readBuf.data(), readBuf.size())) > 0) {
           data.append(readBuf.constData(), len);
           QApplication::processEvents();
+        }
+        if (len < 0) {
+          // Never write a truncated copy over the original (wrong password, corrupt data)
+          ArchiveSecurity::ErrorKind k = ArchiveSecurity::classifyError(QString::fromUtf8(archive_error_string(src)));
+          saveError = tr("Cannot read \"%1\": %2").arg(normalized, ArchiveSecurity::friendlyError(k, QString::fromUtf8(archive_error_string(src))));
+          break;
         }
         archive_entry_set_size(entry, data.size());
         archive_write_header(dst, entry);
@@ -1014,7 +1074,7 @@ void MainWindow::saveArchive() {
 
   // Write new entries from disk
   for (const QString &path : pathList) {
-    if (m_cancelSave) break;
+    if (m_cancelSave || !saveError.isEmpty()) break;
     if (written.contains(path)) continue;
     bool isDir = path.endsWith('/');
     QString cleanPath = isDir ? path.chopped(1) : path;
@@ -1056,18 +1116,27 @@ void MainWindow::saveArchive() {
   archive_write_close(dst);
   archive_write_free(dst);
 
-  if (m_cancelSave) {
+  const bool abortSave = m_cancelSave || !saveError.isEmpty();
+  QString openPath = origPath;
+  if (abortSave) {
     QFile::remove(tmpPath);
   } else {
     QFile::remove(origPath);
     QFile::rename(tmpPath, origPath);
+    if (volumeSize > 0) {
+      QStringList vols;
+      if (ArchiveSecurity::splitFile(origPath, volumeSize, &vols, &saveError))
+        openPath = vols.first();
+      else
+        QMessageBox::warning(this, tr("Split Failed"), saveError);
+    }
   }
 
   m_progressBar->setVisible(false);
 
   // Reopen
-  m_archiveManager->open(origPath);
-  m_dirty = m_cancelSave;
+  m_archiveManager->open(openPath);
+  m_dirty = abortSave;
   m_toolbar->setEnabled(true);
   menuBar()->setEnabled(true);
   ui->archiveTree->setDragEnabled(true);
@@ -1076,7 +1145,12 @@ void MainWindow::saveArchive() {
   updateActions();
   m_saving = false;
   if (m_cancelSave) { close(); return; }
-  ui->statusBar->showMessage(tr("Archive saved: %1 (%2 entries copied, %3 total)").arg(origPath).arg(written.size()).arg(pathList.size()));
+  if (abortSave) {
+    QMessageBox::warning(this, tr("Save Failed"), saveError + "\n\n" + tr("The original archive was not changed."));
+    return;
+  }
+  m_pathBar->setText(openPath);
+  ui->statusBar->showMessage(tr("Archive saved: %1 (%2 entries copied, %3 total)").arg(openPath).arg(written.size()).arg(pathList.size()));
 }
 
 void MainWindow::saveArchiveAs() {
@@ -1113,6 +1187,17 @@ void MainWindow::saveArchiveAs() {
   else if (selectedFilter.contains("*.7z") && !file.endsWith(".7z"))
     file = file.section('.', 0, 0) + ".7z";
 
+  // Encryption (ZIP only) and volume size for the new file
+  const bool canEncrypt = QFileInfo(file).suffix().toLower() == "zip";
+  if (m_archiveManager->isEncrypted() && !canEncrypt &&
+      QMessageBox::question(this, tr("Encryption Not Supported"),
+        tr("Only ZIP archives can be encrypted. The saved copy will NOT be password protected. Continue?")) != QMessageBox::Yes)
+    return;
+  SecurityOptionsDialog secDlg(this, canEncrypt, m_archiveManager->isEncrypted(), m_archiveManager->volumeSize());
+  if (secDlg.exec() != QDialog::Accepted) return;
+  const ArchiveSecurity::SecureBytes writePass = secDlg.password();
+  const qint64 volumeSize = secDlg.volumeSize();
+
   m_saving = true;
   m_cancelSave = false;
   m_toolbar->setEnabled(false);
@@ -1136,6 +1221,14 @@ void MainWindow::saveArchiveAs() {
   for (const auto &e : savedEntries)
     if (!e.isDirectory) entrySizeMap[e.path] = e.size;
 
+  // Passphrase for reading the source; options for the new file come from a dialog
+  const ArchiveSecurity::SecureBytes readPass = m_archiveManager->passphrase();
+  QString saveError;
+
+  // Keep a joined split archive alive after close() so it can still be read
+  auto srcHandle = m_archiveManager->sourceHandle();
+  const QString origReadPath = srcHandle ? srcHandle->readablePath() : origArchive;
+
   // Close archive so we can read it
   m_archiveManager->close();
 
@@ -1146,7 +1239,20 @@ void MainWindow::saveArchiveAs() {
   struct archive *dst = archive_write_new();
   QFileInfo fi(file);
   QString ext = fi.suffix().toLower();
-  if (ext == "zip") archive_write_set_format_zip(dst);
+  if (ext == "zip") {
+    archive_write_set_format_zip(dst);
+    if (!writePass.isEmpty() && !ArchiveSecurity::enableZipEncryption(dst, writePass, &saveError)) {
+      archive_write_free(dst);
+      archive_read_free(src);
+      m_archiveManager->open(origArchive);
+      QMessageBox::warning(this, tr("Save Failed"), saveError);
+      m_toolbar->setEnabled(true); menuBar()->setEnabled(true);
+      ui->archiveTree->setDragEnabled(true); ui->archiveTree->setAcceptDrops(true); setAcceptDrops(true);
+      m_saving = false;
+      updateActions();
+      return;
+    }
+  }
   else if (ext == "7z") archive_write_set_format_7zip(dst);
   else {
     archive_write_set_format_pax_restricted(dst);
@@ -1188,7 +1294,7 @@ void MainWindow::saveArchiveAs() {
   m_progressBar->setRange(0, 100);
   m_progressBar->setValue(0);
 
-  if (archive_read_open_filename(src, origArchive.toUtf8().constData(), 10240) == ARCHIVE_OK) {
+  if (ArchiveSecurity::openReader(src, origReadPath, readPass) == ARCHIVE_OK) {
     struct archive_entry *entry;
     while (!m_cancelSave && archive_read_next_header(src, &entry) == ARCHIVE_OK) {
       QString entryPath = QString::fromUtf8(archive_entry_pathname(entry));
@@ -1223,6 +1329,11 @@ void MainWindow::saveArchiveAs() {
           data.append(cReadBuf.constData(), clen);
           QApplication::processEvents();
         }
+        if (clen < 0) {
+          ArchiveSecurity::ErrorKind k = ArchiveSecurity::classifyError(QString::fromUtf8(archive_error_string(src)));
+          saveError = tr("Cannot read \"%1\": %2").arg(normalized, ArchiveSecurity::friendlyError(k, QString::fromUtf8(archive_error_string(src))));
+          break;
+        }
         archive_entry_set_size(entry, data.size());
         archive_write_header(dst, entry);
         if (!data.isEmpty()) {
@@ -1250,7 +1361,7 @@ void MainWindow::saveArchiveAs() {
   archive_read_free(src);
 
   for (const QString &path : pathList) {
-    if (m_cancelSave) break;
+    if (m_cancelSave || !saveError.isEmpty()) break;
     if (written.contains(path)) continue;
     bool isDir = path.endsWith('/');
     QString cleanPath = isDir ? path.chopped(1) : path;
@@ -1294,16 +1405,28 @@ void MainWindow::saveArchiveAs() {
 
   m_progressBar->setVisible(false);
 
-  if (m_cancelSave) {
+  const bool abortSave = m_cancelSave || !saveError.isEmpty();
+  if (abortSave) {
     QFile::remove(tmpPath);
     m_archiveManager->open(origArchive);
     m_pathBar->setText(origArchive);
   } else {
     QFile::remove(file);
     QFile::rename(tmpPath, file);
+    QString openPath = file;
+    if (volumeSize > 0) {
+      QStringList vols;
+      if (ArchiveSecurity::splitFile(file, volumeSize, &vols, &saveError))
+        openPath = vols.first();
+      else
+        QMessageBox::warning(this, tr("Split Failed"), saveError);
+    }
     m_dirty = false;
-    m_archiveManager->open(file);
-    m_pathBar->setText(file);
+    // The new archive is encrypted with the new password (if any)
+    m_archiveManager->setPassphrase(writePass);
+    m_archiveManager->setVolumeSize(volumeSize);
+    m_archiveManager->open(openPath);
+    m_pathBar->setText(openPath);
   }
 
   m_toolbar->setEnabled(true);
@@ -1314,6 +1437,10 @@ void MainWindow::saveArchiveAs() {
   updateActions();
   m_saving = false;
   if (m_cancelSave) { close(); return; }
+  if (abortSave) {
+    QMessageBox::warning(this, tr("Save Failed"), saveError + "\n\n" + tr("No file was written."));
+    return;
+  }
   ui->statusBar->showMessage(tr("Archive saved as: %1").arg(file));
 }
 
@@ -1427,11 +1554,10 @@ void MainWindow::extractArchive() {
   }
 
   // Extract only matching entries from the archive
-  QString archivePath = m_archiveManager->currentFile();
+  QString archivePath = m_archiveManager->sourcePath();
+  QString extractError;
 
   struct archive *src = archive_read_new();
-  archive_read_support_filter_all(src);
-  archive_read_support_format_all(src);
 
   int extracted = 0;
   int extractTotal = selectedPaths.size();
@@ -1443,9 +1569,9 @@ void MainWindow::extractArchive() {
   bool skipAll = false;
   bool cancelled = false;
 
-  if (archive_read_open_filename(src, archivePath.toUtf8().constData(), 10240) == ARCHIVE_OK) {
+  if (ArchiveSecurity::openReader(src, archivePath, m_archiveManager->passphrase()) == ARCHIVE_OK) {
     struct archive_entry *entry;
-    while (archive_read_next_header(src, &entry) == ARCHIVE_OK) {
+    while (extractError.isEmpty() && archive_read_next_header(src, &entry) == ARCHIVE_OK) {
       QString entryPath = QString::fromUtf8(archive_entry_pathname(entry));
       if (entryPath.startsWith("./")) entryPath = entryPath.mid(2);
       entryPath = entryPath.trimmed();
@@ -1509,6 +1635,12 @@ void MainWindow::extractArchive() {
               QApplication::processEvents();
             }
             outFile.close();
+            if (len < 0) {
+              QString msg = QString::fromUtf8(archive_error_string(src));
+              extractError = tr("Cannot extract \"%1\": %2").arg(entryPath, ArchiveSecurity::friendlyError(ArchiveSecurity::classifyError(msg), msg));
+              QFile::remove(fullPath); // do not leave a truncated file behind
+              continue;
+            }
 
             // Restore file permissions from archive
             unsigned int perm = archive_entry_perm(entry);
@@ -1537,6 +1669,13 @@ void MainWindow::extractArchive() {
     }
   }
   archive_read_free(src);
+  if (!extractError.isEmpty()) {
+    m_progressBar->setVisible(false);
+    m_toolbar->setEnabled(true);
+    menuBar()->setEnabled(true);
+    QMessageBox::warning(this, tr("Extraction Failed"), extractError);
+    return;
+  }
 
   // Also extract newly-added files that aren't in the archive (from disk sources)
   QHash<QString, QString> diskSources;
@@ -1613,57 +1752,32 @@ void MainWindow::testIntegrity() {
 
   m_toolbar->setEnabled(false);
   menuBar()->setEnabled(false);
+  m_progressBar->setRange(0, 0);
   m_progressBar->setVisible(true);
-  m_progressBar->setValue(0);
+  QApplication::processEvents();
 
-  QString archivePath = m_archiveManager->currentFile();
-  struct archive *a = archive_read_new();
-  archive_read_support_filter_all(a);
-  archive_read_support_format_all(a);
+  // Reads every entry (CRC-32 / AES authentication verified by libarchive) and hashes it with SHA-256
+  const QString archivePath = m_archiveManager->currentFile();
+  ArchiveSecurity::TestReport report = ArchiveSecurity::testArchive(
+    archivePath, m_archiveManager->passphrase(), [](int) { QApplication::processEvents(); return true; });
 
-  if (archive_read_open_filename(a, archivePath.toUtf8().constData(), 10240) != ARCHIVE_OK) {
-    ui->statusBar->showMessage(tr("Test failed: cannot open archive"));
-    archive_read_free(a);
-    m_progressBar->setVisible(false);
-    m_toolbar->setEnabled(true);
-    menuBar()->setEnabled(true);
-    return;
-  }
-
-  int total = m_archiveManager->entries().size();
-  int current = 0;
-  bool ok = true;
-  QString errorMsg;
-
-  struct archive_entry *entry;
-  while (archive_read_next_header(a, &entry) == ARCHIVE_OK) {
-    // Try to read all data to verify integrity
-    char buf[8192];
-    la_ssize_t len;
-    while ((len = archive_read_data(a, buf, sizeof(buf))) > 0) {}
-    if (len < 0) {
-      ok = false;
-      errorMsg = QString::fromUtf8(archive_error_string(a));
-      break;
-    }
-    current++;
-    m_progressBar->setValue(current * 100 / qMax(total, 1));
-    QApplication::processEvents();
-  }
-
-  archive_read_free(a);
   m_progressBar->setVisible(false);
   m_toolbar->setEnabled(true);
   menuBar()->setEnabled(true);
 
-  QMessageBox box(this);
-  box.setWindowTitle(tr("Test Integrity"));
-  box.setIconPixmap(roundedPixmap(QPixmap(":/icons/app_icon.png").scaled(64, 64, Qt::KeepAspectRatio, Qt::SmoothTransformation), 14));
-  if (ok)
-    box.setText(tr("All %1 entries passed integrity check.").arg(current));
-  else
-    box.setText(tr("Integrity check failed at entry %1: %2").arg(current).arg(errorMsg));
-  box.exec();
+  IntegrityDialog dlg(this, archivePath, report, m_archiveManager->passphrase());
+  dlg.exec();
+}
+
+void MainWindow::securityOptions() {
+  if (m_archiveManager->currentFile().isEmpty() || m_archiveManager->isReadOnly()) return;
+  const bool canEncrypt = QFileInfo(m_archiveManager->currentFile()).suffix().toLower() == "zip";
+  SecurityOptionsDialog dlg(this, canEncrypt, m_archiveManager->isEncrypted(), m_archiveManager->volumeSize());
+  if (dlg.exec() != QDialog::Accepted) return;
+  m_archiveManager->setPassphrase(dlg.password());
+  m_archiveManager->setVolumeSize(dlg.volumeSize());
+  markDirty();
+  ui->statusBar->showMessage(tr("Options will be applied when the archive is saved."));
 }
 
 void MainWindow::cleanMacOS() {

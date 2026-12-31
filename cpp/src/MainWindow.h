@@ -46,6 +46,7 @@ private slots:
   void deleteSelected();
   void extractArchive();
   void testIntegrity();
+  void securityOptions();
   void cleanMacOS();
   void openSettings();
   void openLicenseDialog();
@@ -99,6 +100,7 @@ private:
   QAction *m_menuDelete = nullptr;
   QAction *m_menuExtract = nullptr;
   QAction *m_menuTest = nullptr;
+  QAction *m_menuSecurity = nullptr;
   QAction *m_menuClean = nullptr;
 
   SettingsDialog *m_settingsDialog = nullptr;
