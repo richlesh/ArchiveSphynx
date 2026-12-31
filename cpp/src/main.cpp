@@ -11,6 +11,8 @@
 #include "SplashScreen.h"
 #include "Settings.h"
 #include "LicenseValidator.h"
+#include "ArchiveCli.h"
+#include <QCoreApplication>
 
 class Application : public QApplication {
 public:
@@ -80,6 +82,16 @@ static void applyAppTheme(const Settings &settings) {
 }
 
 int main(int argc, char *argv[]) {
+  // Headless commands (--create, --test, --manifest, --verify) run without a GUI.
+  {
+    QStringList cliArgs;
+    for (int i = 1; i < argc; ++i) cliArgs << QString::fromLocal8Bit(argv[i]);
+    if (isCliCommand(cliArgs)) {
+      QCoreApplication cliApp(argc, argv);
+      return runCli(cliArgs);
+    }
+  }
+
   Application app(argc, argv);
   app.setApplicationName("ArchiveSphynx");
   app.setApplicationVersion(APP_VERSION);
