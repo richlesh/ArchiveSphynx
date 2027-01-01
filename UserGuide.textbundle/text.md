@@ -6,7 +6,7 @@
 
 # ArchiveSphynx User Guide
 
-**Version 2.2.3**
+**Version 2.3.0**
 
 ArchiveSphynx is a cross-platform archive manager for Linux, macOS, and Windows. Open and browse ZIP, 7z, RAR, TAR, and many other archive formats. Add, rename, move, and delete entries inside an archive. Extract everything or just the entries you pick, test an archive for damage, and convert between archive formats, all without installing any other tools.
 

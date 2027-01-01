@@ -109,7 +109,7 @@ AES encryption needs a libarchive built with a crypto backend (Homebrew's macOS 
 ## Releases
 
 Three GitHub Actions workflows, started by hand with a release tag (for
-example `2.2.3`), build and upload the release assets:
+example `2.3.0`), build and upload the release assets:
 
 | Workflow | Output |
 |---|---|
