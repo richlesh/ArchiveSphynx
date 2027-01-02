@@ -68,7 +68,16 @@ SecurityOptionsDialog::SecurityOptionsDialog(QWidget *parent, bool encryptionAva
   m_pw2 = new QLineEdit; m_pw2->setEchoMode(QLineEdit::Password); m_pw2->setPlaceholderText(tr("Confirm password"));
   form->addRow(tr("Password:"), m_pw1);
   form->addRow(tr("Confirm:"), m_pw2);
-  lay->addLayout(form);
+  form->setContentsMargins(0, 0, 0, 0);
+  auto *pwBox = new QWidget;
+  pwBox->setLayout(form);
+  lay->addWidget(pwBox);
+  // Only ZIP can be encrypted: for other formats the password controls are not shown at all.
+  if (!encryptionAvailable) {
+    m_encrypt->setVisible(false);
+    pwBox->setVisible(false);
+    setWindowTitle(tr("Volume Options"));
+  }
 
   m_split = new QCheckBox(tr("Split into volumes (.001, .002, …)"));
   lay->addWidget(m_split);
@@ -90,8 +99,10 @@ SecurityOptionsDialog::SecurityOptionsDialog(QWidget *parent, bool encryptionAva
   m_hint->setWordWrap(true);
   m_hint->setStyleSheet("color: #c0392b;");
   lay->addWidget(m_hint);
-  auto *note = new QLabel(tr("Split archives are opened by selecting the first volume (.001). "
-                             "Keep all volumes together. The password is not stored anywhere; if you lose it the data cannot be recovered."));
+  QString noteText = tr("Split archives are opened by selecting the first volume (.001). Keep all volumes together.");
+  if (encryptionAvailable)
+    noteText += tr(" The password is not stored anywhere; if you lose it the data cannot be recovered.");
+  auto *note = new QLabel(noteText);
   note->setWordWrap(true);
   lay->addWidget(note);
 
